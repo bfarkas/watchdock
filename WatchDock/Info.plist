@@ -12,6 +12,6 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Controls your ventilation through Home Assistant.</string>
+	<string>Controls your home through Home Assistant.</string>
 </dict>
 </plist>

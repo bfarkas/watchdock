@@ -1,0 +1,200 @@
+import Foundation
+
+struct HomeAssistant {
+    let url: URL
+    let token: String
+    var session = URLSession.shared
+
+    func request(_ path: String, body: [String: Any]? = nil) async throws -> Data {
+        var request = URLRequest(url: url.appendingPathComponent("api/" + path), timeoutInterval: 8)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw Failure(status: status) }
+        return data
+    }
+
+    struct Failure: LocalizedError {
+        let status: Int
+        var errorDescription: String? {
+            status == 401 ? "Home Assistant rejected the token" : "Home Assistant error \(status)"
+        }
+    }
+}
+
+/// What the app controls, one page each.
+enum Kind: CaseIterable {
+    case ventilation, blinds, light
+
+    var entity: String {
+        switch self {
+        case .ventilation: "fan.vallox"
+        case .blinds: "cover.rollo_kitchen"
+        case .light: "light.shellydimmer2_48e72968d2fd"
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .ventilation: "Ventilation"
+        case .blinds: "Kitchen blinds"
+        case .light: "Living room"
+        }
+    }
+
+    /// The ventilation's knob never goes lower, so it cannot switch it off by accident.
+    var lowest: Double { self == .ventilation ? 10 : 0 }
+    var states: Set<String> { self == .blinds ? ["open", "closed", "opening", "closing"] : ["on", "off"] }
+    /// Longer for the blinds, so a pause in turning does not start the motor.
+    var settle: Duration { self == .blinds ? .milliseconds(800) : .milliseconds(400) }
+
+    /// The service that sets a value from 0 to 100.
+    func command(_ value: Int) -> (service: String, data: [String: Any]) {
+        switch self {
+        case .ventilation: ("fan/set_percentage", ["percentage": value])
+        case .blinds: ("cover/set_cover_position", ["position": value])
+        case .light: value == 0 ? ("light/turn_off", [:]) : ("light/turn_on", ["brightness_pct": value])
+        }
+    }
+}
+
+@MainActor
+final class Device: ObservableObject {
+    /// The ventilation profiles whose speed can be set.
+    static let profiles = ["home", "away", "boost"]
+
+    let kind: Kind
+    /// Fan speed, blind position (100 is open) or brightness, in percent.
+    @Published private(set) var value = 0.0
+    @Published private(set) var profile = ""
+    @Published private(set) var isOn = false
+    @Published private(set) var isLoaded = false
+    @Published private(set) var error: String?
+    /// A value that Home Assistant does not have yet.
+    @Published private(set) var unsent: Int?
+
+    private let home: HomeAssistant
+    private let settle: Duration
+    private var edits = 0
+    private var sender: Task<Void, Never>?
+    /// Home Assistant can report the old value for some seconds after a change.
+    private var expected: (value: Int, until: Date)?
+
+    init(_ kind: Kind, _ home: HomeAssistant, settle: Duration? = nil) {
+        self.kind = kind
+        self.home = home
+        self.settle = settle ?? kind.settle
+    }
+
+    var isAdjustable: Bool {
+        isLoaded && (kind != .ventilation || isOn && Self.profiles.contains(profile))
+    }
+
+    /// Polls until cancelled. Turning is ignored until the first answer, so a woken watch never works from an old value.
+    func follow() async {
+        isLoaded = false
+        while !Task.isCancelled {
+            await refresh()
+            try? await Task.sleep(for: .seconds(3))
+        }
+    }
+
+    func refresh() async {
+        struct State: Decodable {
+            struct Attributes: Decodable {
+                let percentage: Double?
+                let preset_mode: String?
+                let current_position: Double?
+                let brightness: Double?
+            }
+            let state: String
+            let attributes: Attributes
+        }
+        let before = edits
+        do {
+            let state = try JSONDecoder().decode(State.self, from: await home.request("states/\(kind.entity)"))
+            guard edits == before, unsent == nil else { return }
+            let attributes = state.attributes
+            let reported: Double? = switch kind {
+            case .ventilation: attributes.percentage ?? 0
+            case .blinds: attributes.current_position
+            // Home Assistant counts to 255 and sends nothing when the light is off.
+            case .light: attributes.brightness.map { max(1, ($0 / 2.55).rounded()) } ?? 0
+            }
+            guard kind.states.contains(state.state), let reported else {
+                isLoaded = false
+                error = "\(kind.name) is \(state.state)"
+                return
+            }
+            if let expected, expected.value != Int(reported), expected.until > .now { return }
+            expected = nil
+            value = reported
+            profile = attributes.preset_mode ?? ""
+            isOn = state.state != "off"
+            isLoaded = true
+            error = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            isLoaded = false
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Shows the value at once and sends it when the knob has come to rest.
+    func turn(to target: Double) {
+        let target = min(max(target.rounded(), kind.lowest), 100)
+        guard isAdjustable, target != value else { return }
+        value = target
+        edits += 1
+        let idle = unsent == nil
+        unsent = Int(target)
+        if idle { sender = Task { await sendWhenSettled() } }
+    }
+
+    private func sendWhenSettled() async {
+        while let target = unsent {
+            let edit = edits
+            try? await Task.sleep(for: settle)
+            if Task.isCancelled { return }
+            guard edits == edit else { continue }
+            let command = kind.command(target)
+            let sent = await call(command.service, command.data)
+            if Task.isCancelled { return }
+            if edits == edit || !sent { unsent = nil }
+            expected = sent ? (target, .now + 15) : nil
+        }
+    }
+
+    /// A button. It waits for a turn that is still being sent.
+    func press(_ service: String, _ data: [String: Any] = [:]) async {
+        guard unsent == nil else { return }
+        edits += 1
+        expected = nil
+        if await call(service, data) { await refresh() }
+    }
+
+    /// Stops the blinds, also dropping a position that has not been sent yet.
+    func stop() async {
+        sender?.cancel()
+        unsent = nil
+        await press("cover/stop_cover")
+    }
+
+    private func call(_ service: String, _ data: [String: Any]) async -> Bool {
+        do {
+            _ = try await home.request("services/\(service)", body: data.merging(["entity_id": kind.entity]) { $1 })
+            error = nil
+            return true
+        } catch {
+            guard !Task.isCancelled else { return false }
+            isLoaded = false
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+}

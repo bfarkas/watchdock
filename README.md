@@ -1,8 +1,14 @@
 # WatchDock
 
-A watch app for an Apple Watch Series 5 (watchOS 10) that controls the ventilation (`fan.vallox`) through Home Assistant. Turning the Digital Crown sets the fan speed. The buttons select the Home, Away and Boost profiles.
+A watch app for an Apple Watch Series 5 (watchOS 10) that controls a home through Home Assistant with the Digital Crown. Swipe sideways between the pages:
 
-A new speed is stored in the active profile, so it stays until it is changed again. The crown stops at 10 % and never switches the ventilation off.
+| Page | Entity | Crown | Buttons |
+|---|---|---|---|
+| Ventilation | `fan.vallox` | fan speed | Home, Away, Boost profiles |
+| Kitchen blinds | `cover.rollo_kitchen` | position, 100 % is open | open, stop, close |
+| Living room | `light.shellydimmer2_48e72968d2fd` | brightness | off, 20 %, full |
+
+The entities are set in `WatchDock/Device.swift`. A value is sent when the crown comes to rest. A new fan speed is stored in the active profile, so it stays until it is changed again; the crown stops at 10 % and never switches the ventilation off.
 
 ## Install
 

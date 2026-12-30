@@ -1,8 +1,8 @@
 #!/bin/sh
-# Runs the Fan checks on the Mac.
+# Runs the Device checks on the Mac.
 set -e
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-xcrun swiftc -swift-version 5 WatchDock/Fan.swift check/main.swift -o "$out/check"
+xcrun swiftc -swift-version 5 WatchDock/Device.swift check/main.swift -o "$out/check"
 "$out/check"

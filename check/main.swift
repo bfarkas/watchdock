@@ -1,9 +1,10 @@
-// Checks Fan against a fake Home Assistant: ./check/run
+// Checks Device against a fake Home Assistant: ./check/run
 import Foundation
 
 final class FakeHA: URLProtocol {
     nonisolated(unsafe) static var state = "on", percentage = 60, preset = "home", status = 200
     nonisolated(unsafe) static var calls: [String] = []
+    nonisolated(unsafe) static var entity = "fan.vallox", position = 100, brightness: Int?
     /// Like the real one: accepts a new speed but keeps reporting the old one.
     nonisolated(unsafe) static var lags = false
 
@@ -15,14 +16,17 @@ final class FakeHA: URLProtocol {
             let stream = request.httpBodyStream!
             stream.open()
             let body = try! JSONSerialization.jsonObject(with: stream) as! [String: Any]
-            precondition(body["entity_id"] as? String == "fan.vallox")
-            Self.calls.append("\(request.url!.lastPathComponent) \(body["percentage"] ?? body["preset_mode"] ?? "")")
+            precondition(body["entity_id"] as? String == Self.entity)
+            Self.calls.append("\(request.url!.lastPathComponent) \(body["percentage"] ?? body["preset_mode"] ?? body["position"] ?? body["brightness_pct"] ?? "")")
             if Self.status == 200, !Self.lags {
+                if let value = body["position"] as? Int { Self.position = value }
+                if let value = body["brightness_pct"] as? Int { Self.brightness = Int((Double(value) * 2.55).rounded()); Self.state = "on" }
+                if request.url!.path.hasSuffix("light/turn_off") { Self.brightness = nil; Self.state = "off" }
                 if let value = body["percentage"] as? Int { Self.percentage = value }
                 if let value = body["preset_mode"] as? String { Self.preset = value; Self.percentage = 16 }
             }
         }
-        let json = #"{"state":"\#(Self.state)","attributes":{"percentage":\#(Self.percentage),"preset_mode":"\#(Self.preset)"}}"#
+        let json = #"{"state":"\#(Self.state)","attributes":{"percentage":\#(Self.percentage),"current_position":\#(Self.position),"brightness":\#(Self.brightness.map(String.init) ?? "null"),"preset_mode":"\#(Self.preset)"}}"#
         client!.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client!.urlProtocol(self, didLoad: Data(json.utf8))
         client!.urlProtocolDidFinishLoading(self)
@@ -31,7 +35,8 @@ final class FakeHA: URLProtocol {
 
 let config = URLSessionConfiguration.ephemeral
 config.protocolClasses = [FakeHA.self]
-let fan = Fan(HomeAssistant(url: URL(string: "http://ha.test")!, token: "x", session: URLSession(configuration: config)), settle: .milliseconds(50))
+let home = HomeAssistant(url: URL(string: "http://ha.test")!, token: "x", session: URLSession(configuration: config))
+let fan = Device(.ventilation, home, settle: .milliseconds(50))
 func rest() async { try? await Task.sleep(for: .milliseconds(300)) }
 
 fan.turn(to: 80)
@@ -39,11 +44,11 @@ await rest()
 precondition(FakeHA.calls.isEmpty, "turning before the first answer must do nothing")
 
 await fan.refresh()
-precondition(fan.speed == 60 && fan.profile == "home" && fan.isAdjustable)
+precondition(fan.value == 60 && fan.profile == "home" && fan.isAdjustable)
 
 for value in 61...75 { fan.turn(to: Double(value)) }
 await fan.refresh()
-precondition(fan.speed == 75, "a poll must not undo an unsent turn")
+precondition(fan.value == 75, "a poll must not undo an unsent turn")
 await rest()
 precondition(FakeHA.calls == ["set_percentage 75"], "fast turning must send only the last speed: \(FakeHA.calls)")
 
@@ -51,7 +56,7 @@ FakeHA.lags = true
 fan.turn(to: 70)
 await rest()
 await fan.refresh()
-precondition(fan.speed == 70, "an old report must not undo a sent speed")
+precondition(fan.value == 70, "an old report must not undo a sent speed")
 FakeHA.lags = false
 FakeHA.percentage = 70
 
@@ -59,8 +64,8 @@ fan.turn(to: 0)
 await rest()
 precondition(FakeHA.calls.last == "set_percentage 10", "the knob must not switch off")
 
-await fan.select("away")
-precondition(fan.profile == "away" && fan.speed == 16)
+await fan.press("fan/set_preset_mode", ["preset_mode": "away"])
+precondition(fan.profile == "away" && fan.value == 16)
 
 FakeHA.status = 500
 fan.turn(to: 30)
@@ -68,7 +73,7 @@ await rest()
 precondition(fan.error != nil && !fan.isAdjustable && fan.unsent == nil, "a failed change must be shown")
 FakeHA.status = 200
 await fan.refresh()
-precondition(fan.speed == 16 && fan.error == nil, "must recover to the real speed")
+precondition(fan.value == 16 && fan.error == nil, "must recover to the real speed")
 
 let count = FakeHA.calls.count
 FakeHA.preset = "fireplace"
@@ -79,4 +84,41 @@ await fan.refresh()
 fan.turn(to: 50)
 await rest()
 precondition(FakeHA.calls.count == count && fan.error == "Ventilation is unavailable")
+
+@MainActor func device(_ kind: Kind, state: String) async -> Device {
+    FakeHA.entity = kind.entity; FakeHA.state = state; FakeHA.calls = []
+    let device = Device(kind, home, settle: .milliseconds(50))
+    await device.refresh()
+    return device
+}
+
+let blinds = await device(.blinds, state: "open")
+precondition(blinds.value == 100 && blinds.isAdjustable)
+blinds.turn(to: 0)
+await rest()
+precondition(FakeHA.calls == ["set_cover_position 0"], "the blinds close fully: \(FakeHA.calls)")
+FakeHA.calls = []
+blinds.turn(to: 50)
+await blinds.stop()
+await rest()
+precondition(FakeHA.calls == ["stop_cover "] && blinds.unsent == nil, "stop must drop an unsent position: \(FakeHA.calls)")
+blinds.turn(to: 30)
+await rest()
+precondition(FakeHA.calls.last == "set_cover_position 30", "turning works again after stop")
+
+FakeHA.brightness = nil
+let light = await device(.light, state: "off")
+precondition(light.value == 0 && light.isAdjustable, "a light that is off can be turned up")
+light.turn(to: 40)
+await rest()
+await light.refresh()
+precondition(FakeHA.calls == ["turn_on 40"] && light.value == 40 && light.isOn)
+light.turn(to: 0)
+await rest()
+precondition(FakeHA.calls.last == "turn_off ")
+
+let gone = await device(.light, state: "unavailable")
+gone.turn(to: 50)
+await rest()
+precondition(FakeHA.calls.isEmpty && gone.error == "Living room is unavailable")
 print("ok")
