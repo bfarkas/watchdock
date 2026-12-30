@@ -205,3 +205,91 @@ final class Device: ObservableObject {
         }
     }
 }
+
+/// The read-only pages: polls a few entities and shows nothing it did not get.
+@MainActor
+final class Board: ObservableObject {
+    struct Reading: Decodable {
+        struct Ignored: Decodable { init(from decoder: Decoder) {} }
+        let state: String
+        let attributes: [String: Ignored]
+    }
+
+    static let outside = "sensor.average_outdoor_temperature"
+    static let humidity = "sensor.meter_f3fb_humidity"
+    static let co2 = "sensor.meter_f3fb_carbon_dioxide"
+    static let power = "sensor.powerfox_aktuell"
+    /// The waste collection sensors. Their attribute names are the pickup dates.
+    static let bins = [("Restabfall", "restabfall"), ("Bio", "bioabfall"), ("Papier", "papier"), ("Verpackung", "leichtverpackungen")]
+        .map { (name: $0.0, entity: "sensor.kitchen_waste_collection_schedule_\($0.1)") }
+    static let home = [outside, humidity, co2, power] + bins.map(\.entity)
+
+    static let online = "binary_sensor.fritz_box_7530_ax_connection"
+    static let since = "sensor.fritz_box_7530_ax_connection_uptime"
+    static let down = "sensor.fritzbox_download_speed"
+    static let up = "sensor.fritzbox_upload_speed"
+    static let received = "sensor.fritz_box_7530_ax_internet_data_received_daily"
+    static let sent = "sensor.fritz_box_7530_ax_internet_data_sent_daily"
+    static let lineDown = "sensor.fritz_box_7530_ax_link_download_throughput"
+    static let lineUp = "sensor.fritz_box_7530_ax_link_upload_throughput"
+    static let internet = [online, since, down, up, received, sent, lineDown, lineUp]
+
+    @Published private(set) var readings: [String: Reading] = [:]
+    @Published private(set) var error: String?
+
+    private let server: HomeAssistant
+    private let entities: [String]
+
+    init(_ entities: [String], _ server: HomeAssistant) {
+        self.entities = entities
+        self.server = server
+    }
+
+    func follow() async {
+        readings = [:]
+        while !Task.isCancelled {
+            await refresh()
+            try? await Task.sleep(for: .seconds(10))
+        }
+    }
+
+    func refresh() async {
+        var new: [String: Reading] = [:]
+        do {
+            for entity in entities {
+                do {
+                    new[entity] = try JSONDecoder().decode(Reading.self, from: await server.request("states/\(entity)"))
+                } catch let failure as HomeAssistant.Failure where failure.status == 404 {}
+            }
+            readings = new
+            error = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            readings = [:]
+            self.error = error.localizedDescription
+        }
+    }
+
+    func text(_ entity: String) -> String? { readings[entity]?.state }
+
+    func number(_ entity: String, decimals: Int = 0, scale: Double = 1) -> String {
+        guard let value = text(entity).flatMap(Double.init) else { return "–" }
+        return String(format: "%.*f", decimals, value * scale)
+    }
+
+    /// The first day from today on which a bin is collected, and every bin of that day.
+    func pickup(from now: Date = .now) -> (day: Date, bins: String)? {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd"
+        let today = format.string(from: now)
+        let next = Self.bins.compactMap { bin in
+            readings[bin.entity]?.attributes.keys
+                .filter { $0 >= today && format.date(from: $0) != nil }
+                .min()
+                .map { (date: $0, name: bin.name) }
+        }
+        guard let first = next.map(\.date).min(), let day = format.date(from: first) else { return nil }
+        return (day, next.filter { $0.date == first }.map(\.name).joined(separator: " + "))
+    }
+}

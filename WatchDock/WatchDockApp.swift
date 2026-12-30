@@ -22,11 +22,17 @@ struct WatchDockApp: App {
 
 /// Swipe sideways between the devices. A crown press cannot be used to go back, so there is nothing to go back from.
 struct PagesView: View {
+    private enum Page: Hashable { case device(Kind), dashboard, internet }
+
     @State private var devices: [Device]
-    @State private var page = Kind.ventilation
+    @State private var dashboard: Board
+    @State private var internet: Board
+    @State private var page = Page.device(.ventilation)
 
     init(home: HomeAssistant) {
         _devices = State(initialValue: Kind.allCases.map { Device($0, home) })
+        _dashboard = State(initialValue: Board(Board.home, home))
+        _internet = State(initialValue: Board(Board.internet, home))
     }
 
     var body: some View {
@@ -34,10 +40,18 @@ struct PagesView: View {
             ForEach(devices, id: \.kind) { device in
                 // Built only while shown, so the visible page has the crown and is the only one polling.
                 Group {
-                    if page == device.kind { DeviceView(device: device) } else { Color.clear }
+                    if page == .device(device.kind) { DeviceView(device: device) } else { Color.clear }
                 }
-                .tag(device.kind)
+                .tag(Page.device(device.kind))
             }
+            Group {
+                if page == .dashboard { DashboardView(board: dashboard) } else { Color.clear }
+            }
+            .tag(Page.dashboard)
+            Group {
+                if page == .internet { InternetView(board: internet) } else { Color.clear }
+            }
+            .tag(Page.internet)
         }
         .tabViewStyle(.page)
     }
@@ -148,5 +162,107 @@ struct DeviceView: View {
             .foregroundStyle(device.profile == id ? .black : .white)
             .background(device.profile == id ? .cyan : .clear, in: Capsule())
             .accessibilityAddTraits(device.profile == id ? .isSelected : [])
+    }
+}
+
+struct Tile: View {
+    let name: String, value: String, color: Color
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(value).font(.system(size: 22, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(color)
+            Text(name).font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Keeps polling while the screen is only dimmed, so a docked watch stays current.
+private struct Following: ViewModifier {
+    @ObservedObject var board: Board
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 6) {
+            content
+            if let error = board.error {
+                Text(error).font(.footnote).foregroundStyle(.red).lineLimit(2).minimumScaleFactor(0.7)
+            }
+        }
+        .padding(.horizontal, 4)
+        .task(id: phase == .background) {
+            guard phase != .background else { return }
+            await board.follow()
+        }
+    }
+}
+
+struct DashboardView: View {
+    @ObservedObject var board: Board
+
+    var body: some View {
+        let pickup = board.pickup()
+        VStack(spacing: 6) {
+            HStack {
+                Tile(name: "Outside", value: board.number(Board.outside) + "°", color: .cyan)
+                Tile(name: "Humidity in", value: board.number(Board.humidity) + " %", color: .blue)
+            }
+            HStack {
+                Tile(name: "CO₂ ppm", value: board.number(Board.co2),
+                     color: (board.text(Board.co2).flatMap(Double.init) ?? 0) < 1000 ? .green : .orange)
+                Tile(name: "Power", value: board.number(Board.power) + " W", color: .yellow)
+            }
+            Tile(name: pickup?.bins ?? "Trash", value: pickup.map { day($0.day) } ?? "–", color: .white)
+        }
+        .modifier(Following(board: board))
+    }
+
+    private func day(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) { return "Today" }
+        if Calendar.current.isDateInTomorrow(date) { return "Tomorrow" }
+        return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    }
+}
+
+struct InternetView: View {
+    @ObservedObject var board: Board
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Label(status, systemImage: "globe")
+                .font(.system(size: 13))
+                .foregroundStyle(board.text(Board.online) == "on" ? .green : .red)
+                .lineLimit(1).minimumScaleFactor(0.7)
+            HStack {
+                Tile(name: "↓ Mbit/s", value: board.number(Board.down, decimals: 1), color: .cyan)
+                Tile(name: "↑ Mbit/s", value: board.number(Board.up, decimals: 1), color: .pink)
+            }
+            VStack(spacing: 2) {
+                Text("Today").foregroundStyle(.secondary)
+                Text("↓ \(board.number(Board.received)) GB   ↑ \(board.number(Board.sent)) GB").fontWeight(.semibold)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .font(.system(size: 15, design: .rounded))
+            // The sensors count in kbit/s.
+            Text("Line \(board.number(Board.lineDown, scale: 0.001)) / \(board.number(Board.lineUp, scale: 0.001)) Mbit/s")
+                .font(.system(size: 12)).foregroundStyle(.secondary)
+        }
+        .monospacedDigit()
+        .modifier(Following(board: board))
+    }
+
+    private var status: String {
+        switch board.text(Board.online) {
+        case "on":
+            guard let since = board.text(Board.since).flatMap({ ISO8601DateFormatter().date(from: $0) }) else { return "Online" }
+            let format: Date.FormatStyle = Calendar.current.isDateInToday(since)
+                ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated)
+            return "Online since " + since.formatted(format)
+        case "off": return "Offline"
+        default: return "–"
+        }
     }
 }

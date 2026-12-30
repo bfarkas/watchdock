@@ -8,6 +8,11 @@ A watch app for an Apple Watch Series 5 (watchOS 10) that controls a home throug
 | Kitchen blinds | `cover.rollo_kitchen` | position, 100 % is open | open, stop, close |
 | Living room | `light.shellydimmer2_48e72968d2fd` | brightness | off, 50 %, full |
 
+Two more pages only show values:
+
+- **Dashboard:** outside temperature, living room humidity and CO₂, current power and the next trash pickup.
+- **Internet:** connection state, current speed, today's traffic and line speed (FRITZ!Box).
+
 The entities are set in `WatchDock/Device.swift`. A value is sent when the crown comes to rest. A new fan speed is stored in the active profile, so it stays until it is changed again; the crown stops at 10 % and never switches the ventilation off.
 
 ## Install

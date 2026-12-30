@@ -5,6 +5,8 @@ final class FakeHA: URLProtocol {
     nonisolated(unsafe) static var state = "on", percentage = 60, preset = "home", status = 200
     nonisolated(unsafe) static var calls: [String] = []
     nonisolated(unsafe) static var entity = "fan.vallox", position = 100, brightness: Int?
+    /// Sensors answer with their own JSON; one that is listed as "" does not exist.
+    nonisolated(unsafe) static var sensors: [String: String] = [:]
     /// Like the real one: accepts a new speed but keeps reporting the old one.
     nonisolated(unsafe) static var lags = false
 
@@ -27,8 +29,9 @@ final class FakeHA: URLProtocol {
             }
         }
         let json = #"{"state":"\#(Self.state)","attributes":{"percentage":\#(Self.percentage),"current_position":\#(Self.position),"brightness":\#(Self.brightness.map(String.init) ?? "null"),"preset_mode":"\#(Self.preset)"}}"#
-        client!.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-        client!.urlProtocol(self, didLoad: Data(json.utf8))
+        let sensor = Self.sensors[request.url!.lastPathComponent]
+        client!.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: sensor == "" ? 404 : Self.status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client!.urlProtocol(self, didLoad: Data((sensor ?? json).utf8))
         client!.urlProtocolDidFinishLoading(self)
     }
 }
@@ -130,4 +133,22 @@ let gone = await device(.light, state: "unavailable")
 gone.turn(to: 50)
 await rest()
 precondition(FakeHA.calls.isEmpty && gone.error == "Living room is unavailable")
+func reading(_ state: String, _ attributes: String = "") -> String { #"{"state":"\#(state)","attributes":{\#(attributes)}}"# }
+FakeHA.status = 200
+FakeHA.sensors = Dictionary(uniqueKeysWithValues: Board.home.map { ($0, "") })
+FakeHA.sensors[Board.outside] = reading("7.3275", #""unit_of_measurement":"°C""#)
+FakeHA.sensors[Board.co2] = reading("unavailable")
+FakeHA.sensors[Board.bins[0].entity] = reading("", #""2027-01-05":"Restabfall","2026-12-22":"Restabfall","icon":"x""#)
+FakeHA.sensors[Board.bins[2].entity] = reading("", #""2027-01-05":"Papier""#)
+FakeHA.sensors[Board.bins[3].entity] = reading("", #""2026-12-30":"Leichtverpackungen","2027-01-13":"x""#)
+let board = Board(Board.home, home)
+await board.refresh()
+precondition(board.error == nil && board.number(Board.outside) == "7")
+precondition(board.number(Board.co2) == "–" && board.number(Board.power) == "–", "missing values are not invented")
+let date = ISO8601DateFormatter()
+precondition(board.pickup(from: date.date(from: "2026-12-30T12:00:00Z")!)?.bins == "Verpackung", "today's pickup still counts")
+precondition(board.pickup(from: date.date(from: "2026-12-31T12:00:00Z")!)?.bins == "Restabfall + Papier", "both bins of a day are named")
+FakeHA.status = 500
+await board.refresh()
+precondition(board.error != nil && board.readings.isEmpty, "old values must not stay on a failure")
 print("ok")
