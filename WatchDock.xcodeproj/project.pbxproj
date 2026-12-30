@@ -1,0 +1,26 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		A10000000000000000000001 = {isa = PBXProject; attributes = {LastUpgradeCheck = 2730;}; buildConfigurationList = A10000000000000000000002; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = A10000000000000000000003; minimizedProjectReferenceProxies = 1; preferredProjectObjectVersion = 77; productRefGroup = A10000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (A10000000000000000000005);};
+		A10000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000006, A10000000000000000000007); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+		A10000000000000000000003 = {isa = PBXGroup; children = (A10000000000000000000008, A10000000000000000000009, A10000000000000000000004); sourceTree = "<group>";};
+		A10000000000000000000004 = {isa = PBXGroup; children = (A1000000000000000000000A); name = Products; sourceTree = "<group>";};
+		A10000000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = A1000000000000000000000B; buildPhases = (A1000000000000000000000C, A1000000000000000000000D, A1000000000000000000000E); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (A10000000000000000000008); name = WatchDock; productName = WatchDock; productReference = A1000000000000000000000A; productType = "com.apple.product-type.application";};
+		A10000000000000000000006 = {isa = XCBuildConfiguration; baseConfigurationReference = A10000000000000000000009; buildSettings = {ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; ENABLE_TESTABILITY = YES; DEBUG_INFORMATION_FORMAT = dwarf;}; name = Debug;};
+		A10000000000000000000007 = {isa = XCBuildConfiguration; baseConfigurationReference = A10000000000000000000009; buildSettings = {SWIFT_COMPILATION_MODE = wholemodule; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";}; name = Release;};
+		A10000000000000000000008 = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A1000000000000000000000F); path = WatchDock; sourceTree = "<group>";};
+		A10000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>";};
+		A1000000000000000000000A = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WatchDock.app; sourceTree = BUILT_PRODUCTS_DIR;};
+		A1000000000000000000000B = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000010, A10000000000000000000011); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+		A1000000000000000000000C = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		A1000000000000000000000D = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		A1000000000000000000000E = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		A1000000000000000000000F = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist); target = A10000000000000000000005;};
+		A10000000000000000000010 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = WatchDock/Info.plist; INFOPLIST_KEY_CFBundleDisplayName = WatchDock; INFOPLIST_KEY_WKApplication = YES; INFOPLIST_KEY_WKWatchOnly = YES; MARKETING_VERSION = 0.1; PRODUCT_BUNDLE_IDENTIFIER = de.hideki23.watchdock; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = watchos; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 4; WATCHOS_DEPLOYMENT_TARGET = 10.0;}; name = Debug;};
+		A10000000000000000000011 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = WatchDock/Info.plist; INFOPLIST_KEY_CFBundleDisplayName = WatchDock; INFOPLIST_KEY_WKApplication = YES; INFOPLIST_KEY_WKWatchOnly = YES; MARKETING_VERSION = 0.1; PRODUCT_BUNDLE_IDENTIFIER = de.hideki23.watchdock; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = watchos; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 4; WATCHOS_DEPLOYMENT_TARGET = 10.0;}; name = Release;};
+	};
+	rootObject = A10000000000000000000001;
+}
