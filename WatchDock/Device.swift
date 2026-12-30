@@ -58,9 +58,13 @@ enum Kind: CaseIterable {
         switch self {
         case .ventilation: ("fan/set_percentage", ["percentage": value])
         case .blinds: ("cover/set_cover_position", ["position": value])
-        case .light: value == 0 ? ("light/turn_off", [:]) : ("light/turn_on", ["brightness_pct": value])
+        case .light: value == 0 ? ("light/turn_off", [:]) : ("light/turn_on", ["brightness": Self.brightness(value)])
         }
     }
+
+    // The lamp is not linear: the same gamma of 2 as the TRÅDFRI dimmer automation in Home Assistant.
+    static func brightness(_ percent: Int) -> Int { max(1, Int((pow(Double(percent) / 100, 2) * 255).rounded())) }
+    static func percent(brightness: Double) -> Double { max(1, (sqrt(brightness / 255) * 100).rounded()) }
 }
 
 @MainActor
@@ -124,7 +128,10 @@ final class Device: ObservableObject {
             case .ventilation: attributes.percentage ?? 0
             case .blinds: attributes.current_position
             // Home Assistant counts to 255 and sends nothing when the light is off.
-            case .light: attributes.brightness.map { max(1, ($0 / 2.55).rounded()) } ?? 0
+            // The dimmer itself counts in whole percent, so a report this close is the value already shown.
+            case .light: attributes.brightness.map {
+                    value > 0 && abs($0 - Double(Kind.brightness(Int(value)))) <= 2 ? value : Kind.percent(brightness: $0)
+                } ?? 0
             }
             guard kind.states.contains(state.state), let reported else {
                 isLoaded = false

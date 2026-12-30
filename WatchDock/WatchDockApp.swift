@@ -131,8 +131,8 @@ struct DeviceView: View {
         case .light:
             HStack {
                 button("Off", "power", "light/turn_off")
-                button("Dim", "sun.min.fill", "light/turn_on", ["brightness_pct": 20])
-                button("Full", "sun.max.fill", "light/turn_on", ["brightness_pct": 100])
+                button("Dim", "sun.min.fill", "light/turn_on", ["brightness": Kind.brightness(50)])
+                button("Full", "sun.max.fill", "light/turn_on", ["brightness": Kind.brightness(100)])
             }
             .disabled(!idle)
         }

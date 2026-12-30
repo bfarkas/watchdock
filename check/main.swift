@@ -17,10 +17,10 @@ final class FakeHA: URLProtocol {
             stream.open()
             let body = try! JSONSerialization.jsonObject(with: stream) as! [String: Any]
             precondition(body["entity_id"] as? String == Self.entity)
-            Self.calls.append("\(request.url!.lastPathComponent) \(body["percentage"] ?? body["preset_mode"] ?? body["position"] ?? body["brightness_pct"] ?? "")")
+            Self.calls.append("\(request.url!.lastPathComponent) \(body["percentage"] ?? body["preset_mode"] ?? body["position"] ?? body["brightness"] ?? "")")
             if Self.status == 200, !Self.lags {
                 if let value = body["position"] as? Int { Self.position = value }
-                if let value = body["brightness_pct"] as? Int { Self.brightness = Int((Double(value) * 2.55).rounded()); Self.state = "on" }
+                if let value = body["brightness"] as? Int { Self.brightness = value; Self.state = "on" }
                 if request.url!.path.hasSuffix("light/turn_off") { Self.brightness = nil; Self.state = "off" }
                 if let value = body["percentage"] as? Int { Self.percentage = value }
                 if let value = body["preset_mode"] as? String { Self.preset = value; Self.percentage = 16 }
@@ -112,7 +112,16 @@ precondition(light.value == 0 && light.isAdjustable, "a light that is off can be
 light.turn(to: 40)
 await rest()
 await light.refresh()
-precondition(FakeHA.calls == ["turn_on 40"] && light.value == 40 && light.isOn)
+precondition(FakeHA.calls == ["turn_on 41"] && light.value == 40 && light.isOn, "40 % is gamma corrected: \(FakeHA.calls)")
+light.turn(to: 3)
+await rest()
+await light.refresh()
+precondition(FakeHA.calls.last == "turn_on 1" && light.value == 3, "the lowest steps stay on and do not jump")
+await light.press("light/turn_on", ["brightness": Kind.brightness(100)])
+precondition(light.value == 100)
+FakeHA.brightness = 64
+await light.refresh()
+precondition(light.value == 50, "a change from elsewhere is shown on the same curve")
 light.turn(to: 0)
 await rest()
 precondition(FakeHA.calls.last == "turn_off ")
